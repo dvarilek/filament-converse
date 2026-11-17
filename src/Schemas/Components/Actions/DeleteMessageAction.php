@@ -44,11 +44,6 @@ class DeleteMessageAction extends Action
                 ->find($arguments['recordKey'] ?? null)
         );
 
-        $this->visible(
-            static fn (ConversationManager $livewire, ?Message $message): bool => filled($message) &&
-                $message->author_id === $livewire->getActiveConversationAuthenticatedUserParticipation()->getKey()
-        );
-
         $this->deleteMessageUsing(static fn (Message $message, Conversation $conversation): bool => $message->deleteMessage($conversation));
 
         $this->action(static function (DeleteMessageAction $action, ConversationManager $livewire, Message $message): void {
@@ -66,11 +61,12 @@ class DeleteMessageAction extends Action
 
             $messageKey = $message->getKey();
             $livewire->handleMessageChangeDuringConversationSession($messageKey, false);
-            
-            if ($livewire->isReplyingToMessage($messageKey)) {
-                $livewire->cancelReplyToMessage();
+
+            if ($livewire->isReplyingToMessage($messageKey) || $livewire->isEditingMessage($messageKey)) {
+                $livewire->cancelTargetMessageAction();
+                $livewire->content->fill();
             }
-            
+
             $action->success();
         });
     }

@@ -13,7 +13,7 @@ use Dvarilek\FilamentConverse\Tests\Models\User;
 
 use function Pest\Livewire\livewire;
 
-describe('render', function () {
+describe('rendering', function () {
     test('can render conversations', function () {
         $owner = User::factory()->create();
         $firstUser = User::factory()->create();
@@ -105,7 +105,7 @@ describe('render', function () {
     });
 });
 
-describe('search', function () {
+describe('searching', function () {
     test('can search conversations by participants', function () {
         $owner = User::factory()->state(['name' => 'owner'])->create();
         $firstUser = User::factory()->state(['name' => 'first'])->create();

@@ -114,8 +114,9 @@ class SessionConfiguration
     public static function configure(ConversationSchema $schema): ConversationSchema
     {
         return $schema
-            ->conversationThread(static fn (ConversationThread $conversationThread) => $conversationThread
-                ->persistActiveConversationInSession()
+            ->conversationThread(
+                static fn (ConversationThread $conversationThread) => $conversationThread
+                    ->persistActiveConversationInSession()
             );
     }
 }

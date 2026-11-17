@@ -4,21 +4,18 @@ declare(strict_types=1);
 
 namespace Dvarilek\FilamentConverse\Schemas\Components\Concerns;
 
+use Closure;
 use Dvarilek\FilamentConverse\Models\Message;
-use Dvarilek\FilamentConverse\Schemas\Components\Actions\CancelReplyToMessageAction;
 use Dvarilek\FilamentConverse\Schemas\Components\Actions\ReplyToMessageAction;
 use Filament\Actions\Action;
-use Filament\Schemas\Components\Component;
-use Closure;
-use Filament\Schemas\Components\Flex;
-use Filament\Schemas\Components\Text;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Js;
 
 trait CanReplyToMessage
 {
+    protected ?Closure $replyToMessageUsing = null;
+
     protected ?Closure $getRepliedToMessageAuthorNameUsing = null;
 
     protected ?Closure $getRepliedToMessageAuthorAvatarUsing = null;
@@ -29,13 +26,14 @@ trait CanReplyToMessage
 
     protected ?Closure $modifyReplyToMessageActionUsing = null;
 
-    protected ?Closure $getReplyingToMessageTextUsing = null;
-
-    protected ?Closure $modifyReplyingToMessageTextComponent = null;
-
-    protected ?Closure $modifyCancelReplyToMessageActionUsing = null;
-
     protected bool | Closure $canReplyToMessage = true;
+
+    public function replyToMessageUsing(?Closure $callback = null): static
+    {
+        $this->replyToMessageUsing = $callback;
+
+        return $this;
+    }
 
     public function getRepliedToMessageAuthorNameUsing(?Closure $callback = null): static
     {
@@ -72,32 +70,21 @@ trait CanReplyToMessage
         return $this;
     }
 
-    public function getReplyingToMessageTextUsing(?Closure $callback = null): static
-    {
-        $this->getReplyingToMessageTextUsing = $callback;
-
-        return $this;
-    }
-
-    public function modifyReplyingToMessageTextComponent(?Closure $callback = null): static
-    {
-        $this->modifyReplyingToMessageTextComponent = $callback;
-
-        return $this;
-    }
-
-    public function modifyCancelReplyToMessageActionUsing(?Closure $callback = null): static
-    {
-        $this->modifyCancelReplyToMessageActionUsing = $callback;
-
-        return $this;
-    }
-
-    public function replyToMessage(bool | CLosure $condition = true): static
+    public function canReplyToMessage(bool | CLosure $condition = true): static
     {
         $this->canReplyToMessage = $condition;
 
         return $this;
+    }
+
+    public function replyToMessage(array $data, array $attachments, array $attachmentFileNames, ?string $messageContent): ?Message
+    {
+        return $this->evaluate($this->replyToMessageUsing, [
+            'data' => $data,
+            'attachments' => $attachments,
+            'attachmentFileNames' => $attachmentFileNames,
+            'messageContent' => $messageContent,
+        ]);
     }
 
     /**
@@ -148,6 +135,9 @@ trait CanReplyToMessage
         ]);
     }
 
+    /**
+     * @param  Collection<int, Message>  $messages
+     */
     public function getRepliedToMessageToolbar(Message $message, Message $reply, Authenticatable $messageAuthor, Collection $messages): string | Htmlable | null
     {
         return $this->evaluate($this->getRepliedToMessageToolbarUsing, [
@@ -164,7 +154,7 @@ trait CanReplyToMessage
     public function getReplyToMessageAction(): Action
     {
         $action = ReplyToMessageAction::make()
-            ->visible(fn (?Message $message): bool => $message && $this->canReplyToMessage($message));
+            ->visible(fn (?Message $message): bool => $message && $this->isAuthorizedToReplyToMessage($message));
 
         if ($this->modifyReplyToMessageActionUsing) {
             $action = $this->evaluate($this->modifyReplyToMessageActionUsing, [
@@ -178,43 +168,7 @@ trait CanReplyToMessage
         return $action;
     }
 
-    public function getReplyToMessageBanner(): ?Component
-    {
-        $replyingToMessageKey = $this->getLivewire()->replyingToMessageKey;
-
-        if (! $replyingToMessageKey) {
-            return null;
-        }
-
-        $textComponent = Text::make(fn () => $this->evaluate($this->getReplyingToMessageTextUsing))
-            ->extraAttributes([
-                'x-on:click' => 'navigateToMessage(' . Js::from($replyingToMessageKey) . ')',
-            ]);
-        $action = CancelReplyToMessageAction::make();
-
-        if ($this->modifyReplyingToMessageTextComponent) {
-            $textComponent = $this->evaluate($this->modifyReplyingToMessageTextComponent, [
-                'component' => $textComponent,
-            ], [
-                Text::class => $textComponent,
-            ]) ?? $textComponent;
-        }
-
-        if ($this->modifyCancelReplyToMessageActionUsing) {
-            $action = $this->evaluate($this->modifyCancelReplyToMessageActionUsing, [
-                'action' => $action,
-            ], [
-                CancelReplyToMessageAction::class => $action,
-            ]) ?? $action;
-        }
-
-        return Flex::make([
-            $textComponent,
-            $action
-        ]);
-    }
-
-    public function canReplyToMessage(Message $message): bool
+    public function isAuthorizedToReplyToMessage(Message $message): bool
     {
         return (bool) $this->evaluate($this->canReplyToMessage, [
             'message' => $message,

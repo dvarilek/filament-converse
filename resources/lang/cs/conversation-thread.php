@@ -16,17 +16,26 @@ return [
 
         'reply-to-message-text' => 'Odpovídáte na zprávu od :name',
 
+        'editing-message-text' => 'Upravujete zprávu',
+
         'actions' => [
 
             'upload-attachment-label' => 'Nahrát přílohu',
 
-            'send-message-label' => 'Poslat zprávu',
+            'submit' => [
 
-            'update-message-label' => 'Upravit zprávu',
+                'send-message-label' => 'Poslat zprávu',
 
-            'cancel-reply' => 'Zrušit odpověď'
+                'update-message-label' => 'Upravit zprávu',
 
-        ]
+                'reply-to-message-label' => 'Odpovědět',
+            ],
+
+            'cancel-reply' => 'Zrušit odpověď',
+
+            'cancel-edit' => 'Zrušit úpravu',
+
+        ],
 
     ],
 
@@ -66,19 +75,13 @@ return [
 
         'copy-to-clipboard' => [
 
-            'label' => 'Zkopírovat'
+            'label' => 'Zkopírovat',
 
         ],
 
         'edit' => [
 
             'label' => 'Upravit',
-
-            'modal-heading' => 'Upravit zprávu',
-
-            'submit-label' => 'Upravit',
-
-            'success' => 'Zpráva upravena',
 
         ],
 
@@ -108,7 +111,7 @@ return [
 
         'only-attachments' => 'Kliknutím zobrazíte přílohy',
 
-        'toolbar' => 'Zobrazit zprávu'
+        'toolbar' => 'Zobrazit zprávu',
 
     ],
 

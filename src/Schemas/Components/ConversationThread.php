@@ -7,27 +7,30 @@ namespace Dvarilek\FilamentConverse\Schemas\Components;
 use Closure;
 use Dvarilek\FilamentConverse\FilamentConverseServiceProvider;
 use Dvarilek\FilamentConverse\Livewire\ConversationManager;
+use Dvarilek\FilamentConverse\Livewire\Enums\MessageActionType;
 use Dvarilek\FilamentConverse\Models\Collections\ConversationParticipationCollection;
 use Dvarilek\FilamentConverse\Models\Conversation;
 use Dvarilek\FilamentConverse\Models\ConversationParticipation;
 use Dvarilek\FilamentConverse\Models\Message;
+use Dvarilek\FilamentConverse\Schemas\Components\Actions\CancelTargetMessageAction;
 use Dvarilek\FilamentConverse\Schemas\Components\Actions\CopyMessageToClipboardAction;
 use Dvarilek\FilamentConverse\Schemas\Components\Actions\DeleteMessageAction;
 use Dvarilek\FilamentConverse\Schemas\Components\Actions\EditMessageAction;
 use Dvarilek\FilamentConverse\Schemas\Components\Actions\ManageConversationAction;
-use Filament\Support\Components\Attributes\ExposedLivewireMethod;
+use Dvarilek\FilamentConverse\Schemas\Components\Actions\SubmitMessageAction;
 use Dvarilek\FilamentConverse\Schemas\Components\Actions\UploadAttachmentAction;
-use Dvarilek\FilamentConverse\Schemas\Components\Configurations\MessageInputSchemaConfiguration;
-use Dvarilek\FilamentConverse\Schemas\Components\Contracts\HasMessageInput;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Textarea;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Concerns\HasKey;
-use Filament\Schemas\Schema;
+use Filament\Schemas\Components\Flex;
+use Filament\Schemas\Components\FusedGroup;
+use Filament\Schemas\Components\Text;
+use Filament\Support\Components\Attributes\ExposedLivewireMethod;
 use Filament\Support\Concerns\HasExtraAttributes;
-use Filament\Support\Enums\IconSize;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Filesystem\Filesystem;
@@ -38,9 +41,10 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Js;
 use League\Flysystem\UnableToCheckFileExistence;
 
-class ConversationThread extends Component implements HasMessageInput
+class ConversationThread extends Component
 {
     use Concerns\BelongsToConversationSchema;
     use Concerns\CanReplyToMessage;
@@ -125,13 +129,27 @@ class ConversationThread extends Component implements HasMessageInput
 
     protected ?Closure $modifyTextareaComponentUsing = null;
 
+    protected ?Closure $getTargetMessageActionBannerTextUsing = null;
+
+    protected ?Closure $modifyTargetMessageActionTextComponentUsing = null;
+
+    protected ?Closure $modifyTargetMessageActionCancelActionUsing = null;
+
     protected ?Closure $sendMessageUsing = null;
+
+    protected ?Closure $updateMessageUsing = null;
+
+    protected ?Closure $modifySubmitMessageActionUsing = null;
+
+    protected bool | Closure $canSendMessage = true;
+
+    protected bool | Closure $canUpdateMessage = true;
+
+    protected bool | Closure $canDeleteMessage = true;
 
     protected bool | Closure $persistsActiveConversationInSession = false;
 
     protected bool | Closure $shouldCacheUnsendMessagesOnConversationChange = true;
-
-    protected ?Closure $modifySendMessageActionUsing = null;
 
     public static function make(): static
     {
@@ -151,10 +169,24 @@ class ConversationThread extends Component implements HasMessageInput
 
         $this->model(static fn (ConversationManager $livewire) => $livewire->getActiveConversation());
 
-        $this->schema(static fn (Schema $schema, ConversationThread $component): Schema => MessageInputSchemaConfiguration::configure($schema, $component));
-
         $this->headerActions(static fn (ConversationThread $component) => [
             $component->getManageConversationAction(),
+        ]);
+
+        $this->schema(static fn (ConversationThread $component) => [
+            FusedGroup::make([
+                $component->getTargetMessageActionBanner(),
+                $component->getAttachmentAreaComponent(),
+                $component->getTextareaComponent(),
+                Actions::make([
+                    $component->getUploadAttachmentAction(),
+                    $component->getSubmitMessageAction(),
+                ])
+                    ->alignBetween(),
+            ])
+                ->extraAttributes([
+                    'class' => 'fi-converse-conversation-thread-message-input',
+                ]),
         ]);
 
         $this->messageActions(
@@ -182,16 +214,101 @@ class ConversationThread extends Component implements HasMessageInput
             static::MESSAGE_ACTIONS_KEY
         );
 
-        $this->getReplyingToMessageTextUsing(static function (ConversationManager $livewire, ConversationThread $component): ?HtmlString {
-            if (! ($replyingToMessageKey = $livewire->replyingToMessageKey)) {
+        $this->getMessageContentUsing(static function (Message $message): ?string {
+            return $message->content;
+        });
+
+        $this->getMessageActionsTimestampUsing(static function (Message $message): string {
+            return $message->created_at->isoFormat('L LT');
+        });
+
+        $this->sendMessageUsing(static function (ConversationManager $livewire, ConversationThread $component, array $attachments, array $attachmentFileNames, ?string $messageContent): ?Message {
+            if (! $component->isAuthorizedToSendMessage()) {
+                return null;
+            }
+
+            return $livewire->getActiveConversationAuthenticatedUserParticipation()->sendMessage($livewire->getActiveConversation(), [
+                'content' => $messageContent,
+                'attachments' => $attachments,
+                'attachment_file_names' => $attachmentFileNames,
+            ]);
+        });
+
+        $this->replyToMessageUsing(static function (ConversationManager $livewire, ConversationThread $component, array $attachments, array $attachmentFileNames, ?string $messageContent): ?Message {
+            $targetMessageKey = $livewire->targetMessageKey;
+
+            if (! $targetMessageKey || $livewire->targetMessageActionType !== MessageActionType::REPLY) {
+                return null;
+            }
+
+            /* @var ?Message $targetMessage */
+            $targetMessage = $component->getMessagesQuery(false)->find($targetMessageKey);
+
+            if (! $targetMessage || ! $component->isAuthorizedToReplyToMessage($targetMessage)) {
+                return null;
+            }
+
+            return $livewire->getActiveConversationAuthenticatedUserParticipation()->sendMessage($livewire->getActiveConversation(), [
+                'content' => $messageContent,
+                'attachments' => $attachments,
+                'attachment_file_names' => $attachmentFileNames,
+                'reply_to_message_id' => $targetMessageKey,
+            ]);
+        });
+
+        $this->updateMessageUsing(static function (ConversationManager $livewire, ConversationThread $component, array $attachments, array $attachmentFileNames, ?string $messageContent): bool {
+            $targetMessageKey = $livewire->targetMessageKey;
+
+            if (! $targetMessageKey || $livewire->targetMessageActionType !== MessageActionType::EDIT) {
+                return false;
+            }
+
+            /* @var ?Message $targetMessage */
+            $targetMessage = $component->getMessagesQuery(false)->find($targetMessageKey);
+
+            if (! $targetMessage || ! $component->isAuthorizedToUpdateMessage($targetMessage)) {
+                return false;
+            }
+
+            if (
+                $targetMessage->content === $messageContent
+                && $targetMessage->attachments === $attachments
+                && $targetMessage->attachment_file_names === $attachmentFileNames
+            ) {
+                return false;
+            }
+
+            return $targetMessage->updateMessage($livewire->getActiveConversation(), [
+                'content' => $messageContent,
+                'attachments' => $attachments,
+                'attachment_file_names' => $attachmentFileNames,
+            ]);
+        });
+
+        $this->canUpdateMessage(
+            static fn (ConversationManager $livewire, ?Message $message): bool => $message?->author_id === $livewire->getActiveConversationAuthenticatedUserParticipation()->getKey()
+        );
+
+        $this->canDeleteMessage(
+            static fn (ConversationManager $livewire, ?Message $message): bool => $message?->author_id === $livewire->getActiveConversationAuthenticatedUserParticipation()->getKey()
+        );
+
+        $this->getTargetMessageActionBannerTextUsing(static function (ConversationManager $livewire, ConversationThread $component): string | Htmlstring | null {
+            $targetMessageActionType = $livewire->targetMessageActionType;
+
+            if ($livewire->hasNoTargetMessageAction() || ! $targetMessageActionType) {
                 return null;
             }
 
             /* @var ?Message $message */
-            $message = $component->getMessagesQuery(false)->find($replyingToMessageKey);
+            $message = $component->getMessagesQuery(false)->find($livewire->targetMessageKey);
 
             if (! $message) {
                 return null;
+            }
+
+            if ($targetMessageActionType === MessageActionType::EDIT) {
+                return __('filament-converse::conversation-thread.message-input.editing-message-text');
             }
 
             $name = $message->author->participant->getAttributeValue(
@@ -226,50 +343,6 @@ class ConversationThread extends Component implements HasMessageInput
         });
 
         $this->getRepliedToMessageToolbarUsing(__('filament-converse::conversation-thread.replied-to-message.toolbar'));
-
-        $this->sendMessageUsing(static function (ConversationManager $livewire, ConversationThread $component, array $data): ?Message {
-            $messageContent = $data['messageContent'] ?? null;
-            $uploadedAttachments = $data['attachments'] ?? [];
-
-            if (blank($messageContent) && blank($uploadedAttachments)) {
-                return null;
-            }
-
-            if ($replyingToMessageKey = $livewire->replyingToMessageKey) {
-                /* @var ?Message $replyingToMessage*/
-                $replyingToMessage = $component->getMessagesQuery(false)->find($replyingToMessageKey);
-
-                if (! $replyingToMessage instanceof Message) {
-                    return null;
-                }
-
-                if (! $component->canReplyToMessage($replyingToMessage)) {
-                    return null;
-                }
-            }
-
-            $attachments = $attachmentFileNames = [];
-
-            foreach ($uploadedAttachments as $storedFileName => $attachment) {
-                $attachments[] = $storedFileName;
-                $attachmentFileNames[] = $attachment->getClientOriginalName();
-            }
-
-            return $livewire->getActiveConversationAuthenticatedUserParticipation()->sendMessage($livewire->getActiveConversation(), [
-                'content' => $messageContent,
-                'reply_to_message_id' => $replyingToMessageKey,
-                'attachments' => $attachments,
-                'attachment_file_names' => $attachmentFileNames,
-            ]);
-        });
-
-        $this->getMessageContentUsing(static function (Message $message): ?string {
-            return $message->content;
-        });
-
-        $this->getMessageActionsTimestampUsing(static function (Message $message): string {
-            return $message->created_at->isoFormat('L LT');
-        });
 
         $this->messenger();
 
@@ -715,16 +788,44 @@ class ConversationThread extends Component implements HasMessageInput
         return $this;
     }
 
-    public function sendMessageAction(?Closure $callback): static
+    public function sendMessageUsing(?Closure $callback = null): static
     {
-        $this->modifySendMessageActionUsing = $callback;
+        $this->sendMessageUsing = $callback;
 
         return $this;
     }
 
-    public function sendMessageUsing(?Closure $callback): static
+    public function updateMessageUsing(?Closure $callback = null): static
     {
-        $this->sendMessageUsing = $callback;
+        $this->updateMessageUsing = $callback;
+
+        return $this;
+    }
+
+    public function modifySubmitMessageActionUsing(?Closure $callback = null): static
+    {
+        $this->modifySubmitMessageActionUsing = $callback;
+
+        return $this;
+    }
+
+    public function canSendMessage(bool | Closure $condition = true): static
+    {
+        $this->canSendMessage = $condition;
+
+        return $this;
+    }
+
+    public function canUpdateMessage(bool | Closure $condition = true): static
+    {
+        $this->canUpdateMessage = $condition;
+
+        return $this;
+    }
+
+    public function canDeleteMessage(bool | Closure $condition = true): static
+    {
+        $this->canDeleteMessage = $condition;
 
         return $this;
     }
@@ -743,16 +844,37 @@ class ConversationThread extends Component implements HasMessageInput
         return $this;
     }
 
-    public function modifyAttachmentAreaComponentUsing(?Closure $callback): static
+    public function modifyAttachmentAreaComponentUsing(?Closure $callback = null): static
     {
         $this->modifyAttachmentAreaComponentUsing = $callback;
 
         return $this;
     }
 
-    public function modifyTextareaComponentUsing(?Closure $callback): static
+    public function modifyTextareaComponentUsing(?Closure $callback = null): static
     {
         $this->modifyTextareaComponentUsing = $callback;
+
+        return $this;
+    }
+
+    public function getTargetMessageActionBannerTextUsing(?Closure $callback = null): static
+    {
+        $this->getTargetMessageActionBannerTextUsing = $callback;
+
+        return $this;
+    }
+
+    public function modifyTargetMessageActionTextComponentUsing(?Closure $callback = null): static
+    {
+        $this->modifyTargetMessageActionTextComponentUsing = $callback;
+
+        return $this;
+    }
+
+    public function modifyTargetMessageActionCancelActionUsing(?Closure $callback = null): static
+    {
+        $this->modifyTargetMessageActionCancelActionUsing = $callback;
 
         return $this;
     }
@@ -1064,6 +1186,29 @@ class ConversationThread extends Component implements HasMessageInput
         $livewire->activeConversationMessagesPage = 1 + (int) ceil(($messagesBeforeTargetMessageCount - $defaultLoadedMessagesCount) / $this->getMessagesLoadedPerPage());
     }
 
+    public function isAuthorizedToSendMessage(): bool
+    {
+        return (bool) $this->evaluate($this->canSendMessage);
+    }
+
+    public function isAuthorizedToUpdateMessage(Message $message): bool
+    {
+        return (bool) $this->evaluate($this->canUpdateMessage, [
+            'message' => $message,
+        ], [
+            Message::class => $message,
+        ]);
+    }
+
+    public function isAuthorizedToDeleteMessage(Message $message): bool
+    {
+        return (bool) $this->evaluate($this->canDeleteMessage, [
+            'message' => $message,
+        ], [
+            Message::class => $message,
+        ]);
+    }
+
     public function shouldPersistActiveConversationInSession(): bool
     {
         return (bool) $this->evaluate($this->persistsActiveConversationInSession);
@@ -1104,6 +1249,41 @@ class ConversationThread extends Component implements HasMessageInput
         return $action;
     }
 
+    public function sendMessage(array $data, array $attachments, array $attachmentFileNames, ?string $messageContent): ?Message
+    {
+        return $this->evaluate($this->sendMessageUsing, [
+            'data' => $data,
+            'attachments' => $attachments,
+            'attachmentFileNames' => $attachmentFileNames,
+            'messageContent' => $messageContent,
+        ]);
+    }
+
+    public function updateMessage(array $data, array $attachments, array $attachmentFileNames, ?string $messageContent): bool
+    {
+        return (bool) $this->evaluate($this->updateMessageUsing, [
+            'data' => $data,
+            'attachments' => $attachments,
+            'attachmentFileNames' => $attachmentFileNames,
+            'messageContent' => $messageContent,
+        ]);
+    }
+
+    public function getSubmitMessageAction(): Action
+    {
+        $action = SubmitMessageAction::make();
+
+        if ($this->modifySubmitMessageActionUsing) {
+            $action = $this->evaluate($this->modifySubmitMessageActionUsing, [
+                'action' => $action,
+            ], [
+                SubmitMessageAction::class => $action,
+            ]) ?? $action;
+        }
+
+        return $action;
+    }
+
     public function getMessageActionsTimestamp(Message $message): string
     {
         return $this->evaluate($this->getMessageActionsTimestampUsing, [
@@ -1131,10 +1311,7 @@ class ConversationThread extends Component implements HasMessageInput
     public function getEditMessageAction(): Action
     {
         $action = EditMessageAction::make()
-            ->getAttachmentAreaComponentUsing($this->getAttachmentAreaComponent(...))
-            ->getTextareaComponentUsing($this->getTextAreaComponent(...))
-            ->getSendMessageActionUsing($this->getSendMessageAction(...))
-            ->getUploadAttachmentActionUsing($this->getUploadAttachmentAction(...));
+            ->visible(fn (?Message $message): bool => $message && $this->isAuthorizedToUpdateMessage($message));
 
         if ($this->modifyEditMessageActionUsing) {
             $action = $this->evaluate($this->modifyEditMessageActionUsing, [
@@ -1150,7 +1327,8 @@ class ConversationThread extends Component implements HasMessageInput
 
     public function getDeleteMessageAction(): Action
     {
-        $action = DeleteMessageAction::make();
+        $action = DeleteMessageAction::make()
+            ->visible(fn (?Message $message): bool => $message && $this->isAuthorizedToDeleteMessage($message));
 
         if ($this->modifyDeleteMessageActionUsing) {
             $action = $this->evaluate($this->modifyDeleteMessageActionUsing, [
@@ -1179,7 +1357,12 @@ class ConversationThread extends Component implements HasMessageInput
             ->requiredWithout('messageContent')
             ->validationMessages([
                 'required_without' => __('filament-converse::conversation-thread.validation.message-required'),
-            ]);
+            ])
+            ->model(
+                fn (ConversationManager $livewire) => $livewire->targetMessageActionType === MessageActionType::EDIT && $livewire->targetMessageKey
+                    ? $this->getMessagesQuery(false)->find($livewire->targetMessageKey)
+                    : null
+            );
 
         if ($this->modifyAttachmentAreaComponentUsing) {
             $component = $this->evaluate($this->modifyAttachmentAreaComponentUsing, [
@@ -1222,51 +1405,45 @@ class ConversationThread extends Component implements HasMessageInput
         return $component;
     }
 
-    public function getSendMessageAction(): Action
+    public function getTargetMessageActionBanner(): ?Component
     {
-        $action = Action::make('sendMessage')
-            ->label(__('filament-converse::conversation-thread.message-input.actions.send-message-label'))
-            ->iconButton()
-            ->iconSize(IconSize::Large)
-            ->icon(Heroicon::PaperAirplane)
-            ->keyBindings(['enter'])
-            ->action(function (ConversationManager $livewire) {
-                $data = $livewire->content->getState();
+        $livewire = $this->getLivewire();
 
-                if (! $this->sendMessageUsing) {
-                    return;
-                }
+        if ($livewire->hasNoTargetMessageAction()) {
+            return null;
+        }
 
-                /* @var ?Message $message */
-                $message = $this->evaluate($this->sendMessageUsing, [
-                    'data' => $data['conversation_schema'] ?? [],
-                ]);
+        /* @var string $targetMessageKey */
+        $targetMessageKey = $livewire->targetMessageKey;
+        /* @var MessageActionType $targetMessageActionType */
+        $targetMessageActionType = $livewire->targetMessageActionType;
 
-                if (! $message) {
-                    return;
-                }
+        $textComponent = Text::make(fn () => $this->evaluate($this->getTargetMessageActionBannerTextUsing))
+            ->extraAttributes([
+                'x-on:click' => 'navigateToMessage(' . Js::from($targetMessageKey) . ',' . Js::from($targetMessageActionType) . ')',
+            ]);
+        $action = CancelTargetMessageAction::make();
 
-                if (! $livewire->isReplyingToMessage($message->getKey()) && $this->shouldCacheUnsendMessagesOnConversationChange()) {
-                    $statePath = $this->getStatePath();
-                    $activeConversation = $livewire->getActiveConversation();
+        if ($this->modifyTargetMessageActionTextComponentUsing) {
+            $textComponent = $this->evaluate($this->modifyTargetMessageActionTextComponentUsing, [
+                'component' => $textComponent,
+            ], [
+                Text::class => $textComponent,
+            ]) ?? $textComponent;
+        }
 
-                    data_set($livewire->cachedUnsendMessages, $statePath . '.' . $activeConversation->getKey(), null);
-
-                }
-
-                $livewire->cancelReplyToMessage();
-                $livewire->content->fill();
-            });
-
-        if ($this->modifySendMessageActionUsing) {
-            $action = $this->evaluate($this->modifySendMessageActionUsing, [
+        if ($this->modifyTargetMessageActionCancelActionUsing) {
+            $action = $this->evaluate($this->modifyTargetMessageActionCancelActionUsing, [
                 'action' => $action,
             ], [
-                Action::class => $action,
+                CancelTargetMessageAction::class => $action,
             ]) ?? $action;
         }
 
-        return $action;
+        return Flex::make([
+            $textComponent,
+            $action,
+        ]);
     }
 
     /**
@@ -1274,11 +1451,13 @@ class ConversationThread extends Component implements HasMessageInput
      */
     protected function resolveDefaultClosureDependencyForEvaluationByName(string $parameterName): array
     {
+        $livewire = $this->getLivewire();
+
         return match ($parameterName) {
             'conversation',
             'activeConversation' => [$this->getActiveConversation()],
             'messages' => [$this->getMessagesQuery(false)?->get()],
-            'livewire' => [$this->getLivewire()],
+            'livewire' => [$livewire],
             default => []
         };
     }
@@ -1288,10 +1467,12 @@ class ConversationThread extends Component implements HasMessageInput
      */
     protected function resolveDefaultClosureDependencyForEvaluationByType(string $parameterType): array
     {
+        $livewire = $this->getLivewire();
+
         return match ($parameterType) {
             Conversation::class => [$this->getActiveConversation()],
             Collection::class => [$this->getMessagesQuery(false)?->get()],
-            ConversationManager::class => [$this->getLivewire()],
+            ConversationManager::class => [$livewire],
             default => []
         };
     }

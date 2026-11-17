@@ -16,17 +16,26 @@ return [
 
         'reply-to-message-text' => 'Replying to :name',
 
+        'editing-message-text' => 'Editing',
+
         'actions' => [
 
             'upload-attachment-label' => 'Upload Attachments',
 
-            'send-message-label' => 'Send Message',
+            'submit' => [
 
-            'update-message-label' => 'Update Message',
+                'send-message-label' => 'Send Message',
 
-            'cancel-reply' => 'Cancel Reply'
+                'reply-to-message-label' => 'Reply to Message',
 
-        ]
+                'update-message-label' => 'Update Message',
+            ],
+
+            'cancel-reply' => 'Cancel Reply',
+
+            'cancel-edit' => 'Cancel Edit',
+
+        ],
 
     ],
 
@@ -64,19 +73,13 @@ return [
 
         'copy-to-clipboard' => [
 
-            'label' => 'Copy'
+            'label' => 'Copy',
 
         ],
-        
+
         'edit' => [
 
             'label' => 'Edit',
-
-            'modal-heading' => 'Edit message',
-
-            'submit-label' => 'Update',
-
-            'success' => 'Message updated',
 
         ],
 
@@ -106,7 +109,7 @@ return [
 
         'only-attachments' => 'Click to see attachments',
 
-        'toolbar' => 'Click to see message'
+        'toolbar' => 'Click to see message',
 
     ],
 
