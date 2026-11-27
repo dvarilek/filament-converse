@@ -323,7 +323,7 @@
     }
 }
 
-.fi-converse-replying-to-message {
+.fi-converse-target-message-highlight {
     @apply bg-primary-50/50 dark:bg-primary-300/5 ring-primary-50/50 dark:ring-primary-300/5 rounded-xl ring-4 transition-all duration-300;
 }
 

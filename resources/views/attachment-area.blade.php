@@ -143,7 +143,7 @@
                 :has-image-mime-type="$hasImageMimeType"
                 :file-attachment-name="$getFileAttachmentName($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
                 :file-attachment-toolbar="$getFileAttachmentToolbar($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
-                :should-show-only-image-attachment="$shouldShowOnlyImageAttachment($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
+                :should-render-image-attachment-as-standalone-image="$shouldRenderImageAttachmentAsStandaloneImage($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
                 :file-attachment-url="$imageFileAttachmentUrl"
                 :should-preview-image-attachment="$shouldPreviewImageAttachment($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
                 :file-attachment-icon="$getFileAttachmentIcon($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"

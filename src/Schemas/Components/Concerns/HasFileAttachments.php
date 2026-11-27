@@ -13,7 +13,7 @@ use Illuminate\Support\HtmlString;
 
 trait HasFileAttachments
 {
-    protected bool | Closure $shouldShowOnlyImageAttachment = true;
+    protected bool | Closure $shouldRenderImageAttachmentAsStandaloneImage = true;
 
     protected bool | Closure $shouldPreviewImageAttachment = true;
 
@@ -34,9 +34,9 @@ trait HasFileAttachments
      */
     protected string | array | Closure | null $fileAttachmentMimeTypeBadgeColor = 'gray';
 
-    public function showOnlyImageAttachment(bool | Closure $condition = true): static
+    public function renderImageAttachmentAsStandaloneImage(bool | Closure $condition = true): static
     {
-        $this->shouldShowOnlyImageAttachment = $condition;
+        $this->shouldRenderImageAttachmentAsStandaloneImage = $condition;
 
         return $this;
     }
@@ -108,9 +108,9 @@ trait HasFileAttachments
         return str_starts_with($mimeType, 'image/');
     }
 
-    public function shouldShowOnlyImageAttachment(string $attachmentName, string $attachmentOriginalName, string $attachmentMimeType, array $data): bool
+    public function shouldRenderImageAttachmentAsStandaloneImage(string $attachmentName, string $attachmentOriginalName, string $attachmentMimeType, array $data): bool
     {
-        return (bool) $this->evaluate($this->shouldShowOnlyImageAttachment, [
+        return (bool) $this->evaluate($this->shouldRenderImageAttachmentAsStandaloneImage, [
             'attachmentName' => $attachmentName,
             'attachmentOriginalName' => $attachmentOriginalName,
             'attachmentMimeType' => $attachmentMimeType,

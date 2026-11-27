@@ -237,7 +237,7 @@
                     <div
                         id="fi-converse-conversation-thread-message-layout-{{ $messageKey }}"
                         @class([
-                            'fi-converse-replying-to-message' => $this->isReplyingToMessage($messageKey),
+                            'fi-converse-target-message-highlight' => $this->isReplyingToMessage($messageKey) || $this->isEditingMessage($messageKey),
                             'fi-converse-conversation-thread-message-layout group',
                         ])
                     >
@@ -388,18 +388,40 @@
                                                     'messages' => $messages,
                                                 ];
 
-                                                $hasOnlyImageAttachments = collect($messageFileAttachments)
-                                                    ->every(static function (string $attachmentOriginalName, string $attachmentName) use ($fileAttachmentsDisk, $isImageMimeType, $shouldShowOnlyImageAttachment, $messageContext) {
-                                                        $attachmentMimeType = $fileAttachmentsDisk->mimeType($attachmentName);
+                                                $imageAttachmentsCount = 0;
+                                                $shouldRenderAllImageAttachmentsAsStandaloneImages = true;
 
-                                                        return $isImageMimeType($attachmentMimeType) && $shouldShowOnlyImageAttachment($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext);
-                                                    });
+                                                foreach ($messageFileAttachments as $attachmentName => $attachmentOriginalName) {
+                                                    $attachmentMimeType = $fileAttachmentsDisk->mimeType($attachmentName);
+
+                                                    if ($isFileAttachmentImage = $isImageMimeType($attachmentMimeType)) {
+                                                        $imageAttachmentsCount++;
+                                                    }
+
+                                                    if (! $isFileAttachmentImage || ! $shouldRenderImageAttachmentAsStandaloneImage($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)) {
+                                                        $shouldRenderAllImageAttachmentsAsStandaloneImages = false;
+                                                    }
+                                                }
                                             @endphp
 
                                             <div
+                                                @if ($imageAttachmentsCount > 0)
+                                                    x-data="{
+                                                        lightbox: GLightbox({selector: '.fi-converse-glightbox'}),
+
+                                                        init() {
+                                                            const modifyLightboxUsing = {!! $getMessageImageAttachmentsLightboxJsUsing($message, $messageAuthor, $messages) ?? 'null' !!};
+
+                                                            if (typeof modifyLightboxUsing === 'function') {
+                                                                this.lightbox = modifyLightboxUsing(this.lightbox);
+                                                            }
+                                                        },
+                                                    }"
+                                                @endif
+
                                                 @class([
                                                     'fi-converse-conversation-thread-message-attachments',
-                                                    'fi-converse-conversation-thread-message-attachments-with-generic-attachments' => ! $hasOnlyImageAttachments,
+                                                    'fi-converse-conversation-thread-message-attachments-with-generic-attachments' => ! $shouldRenderAllImageAttachmentsAsStandaloneImages,
                                                 ])
                                             >
                                                 @foreach ($messageFileAttachments as $attachmentName => $attachmentOriginalName)
@@ -412,7 +434,7 @@
                                                         :has-image-mime-type="$hasImageMimeType"
                                                         :file-attachment-name="$getFileAttachmentName($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
                                                         :file-attachment-toolbar="$getFileAttachmentToolbar($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
-                                                        :should-show-only-image-attachment="$shouldShowOnlyImageAttachment($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
+                                                        :should-render-image-attachment-as-standalone-image="$shouldRenderImageAttachmentAsStandaloneImage($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
                                                         :file-attachment-url="$hasImageMimeType ? $getFileAttachmentUrl($attachmentName) : null"
                                                         :should-preview-image-attachment="$shouldPreviewImageAttachment($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
                                                         :file-attachment-icon="$getFileAttachmentIcon($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
@@ -420,12 +442,19 @@
                                                         :mime-type-badge-icon="$getFileAttachmentMimeTypeBadgeIcon($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
                                                         :mime-type-badge-color="$getFileAttachmentMimeTypeBadgeColor($attachmentName, $attachmentOriginalName, $attachmentMimeType, $messageContext)"
                                                         :image-attachment-container-extra-attributes-bag="
-                                                            (new ComponentAttributeBag)
+                                                           (new ComponentAttributeBag)
                                                                 ->class(['fi-converse-image-attachment-container-grid'])
                                                         "
                                                         :generic-attachment-container-extra-attributes-bag="
                                                             (new ComponentAttributeBag)
                                                                 ->class(['fi-converse-generic-attachment-container-grid'])
+                                                        "
+                                                        :image-attachment-extra-attributes-bag="
+                                                            (new ComponentAttributeBag)
+                                                                ->merge([
+                                                                    'class' => 'fi-converse-glightbox',
+                                                                    'data-gallery' => 'fi-converse-message-image-attachments-' . $messageKey
+                                                                ])
                                                         "
                                                     />
                                                 @endforeach

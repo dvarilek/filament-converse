@@ -2,7 +2,7 @@
     'hasImageMimeType',
     'fileAttachmentName',
     'fileAttachmentToolbar',
-    'shouldShowOnlyImageAttachment',
+    'shouldRenderImageAttachmentAsStandaloneImage',
     'shouldPreviewImageAttachment',
     'fileAttachmentUrl',
     'fileAttachmentIcon',
@@ -15,6 +15,7 @@
     'fileAttachmentDownloadHandler' => null,
     'imageAttachmentContainerExtraAttributesBag' => new \Illuminate\View\ComponentAttributeBag,
     'genericAttachmentContainerExtraAttributesBag' => new \Illuminate\View\ComponentAttributeBag,
+    'imageAttachmentExtraAttributesBag' => new \Illuminate\View\ComponentAttributeBag,
 ])
 
 @php
@@ -23,7 +24,7 @@
     use Illuminate\Contracts\Support\Htmlable;
 @endphp
 
-@if ($hasImageMimeType && $shouldShowOnlyImageAttachment)
+@if ($hasImageMimeType && $shouldRenderImageAttachmentAsStandaloneImage)
     <div
         {{
             $imageAttachmentContainerExtraAttributesBag
@@ -31,10 +32,6 @@
         }}
     >
         <img
-            src="{{ $fileAttachmentUrl }}"
-            alt="{{ $fileAttachmentName }}"
-            draggable="false"
-            class="fi-converse-image-attachment"
             @if (filled($fileAttachmentToolbar))
                 x-tooltip="{
                     content: @js($fileAttachmentToolbar),
@@ -42,6 +39,17 @@
                     allowHTML: @js($fileAttachmentToolbar instanceof Htmlable),
                 }"
             @endif
+            {{
+                $imageAttachmentExtraAttributesBag
+                    ->class([
+                        'fi-converse-image-attachment'
+                    ])
+                    ->merge([
+                        'src' => $fileAttachmentUrl,
+                        'alt' => $fileAttachmentName,
+                        'draggable' => 'false'
+                    ])
+            }}
         />
         @if ($isRemovable)
             <x-filament::icon-button
@@ -67,10 +75,17 @@
 
         @if ($hasImageMimeType && $shouldPreviewImageAttachment)
             <img
-                src="{{ $fileAttachmentUrl }}"
-                alt="{{ $fileAttachmentName }}"
-                draggable="false"
-                class="fi-converse-generic-attachment-image"
+                {{
+                    $imageAttachmentExtraAttributesBag
+                        ->class([
+                            'fi-converse-generic-attachment-image'
+                        ])
+                        ->merge([
+                            'src' => $fileAttachmentUrl,
+                            'alt' => $fileAttachmentName,
+                            'draggable' => 'false'
+                        ])
+                }}
             />
         @elseif (filled($fileAttachmentIcon))
             @if (! $fileAttachmentIcon instanceof Icon)

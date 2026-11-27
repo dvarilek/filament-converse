@@ -151,6 +151,8 @@ class ConversationThread extends Component
 
     protected bool | Closure $shouldCacheUnsendMessagesOnConversationChange = true;
 
+    protected ?Closure $modifyMessageImageAttachmentsLightboxJsUsing = null;
+
     public static function make(): static
     {
         $static = app(static::class);
@@ -168,6 +170,12 @@ class ConversationThread extends Component
         $this->emptyStateHeading(__('filament-converse::conversation-thread.empty-state.heading'));
 
         $this->model(static fn (ConversationManager $livewire) => $livewire->getActiveConversation());
+
+        // TODO: Lightbox for image attachments
+        // TODO: Add option to download file attachments <- attachmentActions/in lightbox
+        // TODO: Show message edited indicator, message history
+        // TODO: Participants joined_at and left_at indicators in thread
+        // TODO: Refactor last_read_at
 
         $this->headerActions(static fn (ConversationThread $component) => [
             $component->getManageConversationAction(),
@@ -809,6 +817,41 @@ class ConversationThread extends Component
         return $this;
     }
 
+    public function modifyAttachmentAreaComponentUsing(?Closure $callback = null): static
+    {
+        $this->modifyAttachmentAreaComponentUsing = $callback;
+
+        return $this;
+    }
+
+    public function modifyTextareaComponentUsing(?Closure $callback = null): static
+    {
+        $this->modifyTextareaComponentUsing = $callback;
+
+        return $this;
+    }
+
+    public function getTargetMessageActionBannerTextUsing(?Closure $callback = null): static
+    {
+        $this->getTargetMessageActionBannerTextUsing = $callback;
+
+        return $this;
+    }
+
+    public function modifyTargetMessageActionTextComponentUsing(?Closure $callback = null): static
+    {
+        $this->modifyTargetMessageActionTextComponentUsing = $callback;
+
+        return $this;
+    }
+
+    public function modifyTargetMessageActionCancelActionUsing(?Closure $callback = null): static
+    {
+        $this->modifyTargetMessageActionCancelActionUsing = $callback;
+
+        return $this;
+    }
+
     public function canSendMessage(bool | Closure $condition = true): static
     {
         $this->canSendMessage = $condition;
@@ -844,37 +887,9 @@ class ConversationThread extends Component
         return $this;
     }
 
-    public function modifyAttachmentAreaComponentUsing(?Closure $callback = null): static
+    public function modifyMessageImageAttachmentsLightboxJsUsing(?Closure $callback = null): static
     {
-        $this->modifyAttachmentAreaComponentUsing = $callback;
-
-        return $this;
-    }
-
-    public function modifyTextareaComponentUsing(?Closure $callback = null): static
-    {
-        $this->modifyTextareaComponentUsing = $callback;
-
-        return $this;
-    }
-
-    public function getTargetMessageActionBannerTextUsing(?Closure $callback = null): static
-    {
-        $this->getTargetMessageActionBannerTextUsing = $callback;
-
-        return $this;
-    }
-
-    public function modifyTargetMessageActionTextComponentUsing(?Closure $callback = null): static
-    {
-        $this->modifyTargetMessageActionTextComponentUsing = $callback;
-
-        return $this;
-    }
-
-    public function modifyTargetMessageActionCancelActionUsing(?Closure $callback = null): static
-    {
-        $this->modifyTargetMessageActionCancelActionUsing = $callback;
+        $this->modifyMessageImageAttachmentsLightboxJsUsing = $callback;
 
         return $this;
     }
@@ -1219,6 +1234,22 @@ class ConversationThread extends Component
         return (bool) $this->evaluate($this->shouldCacheUnsendMessagesOnConversationChange);
     }
 
+    /**
+     * @param Collection<int, Message> $messages
+     */
+    public function getMessageImageAttachmentsLightboxJsUsing(Message $message, Authenticatable $messageAuthor, Collection $messages): ?string
+    {
+        return $this->evaluate($this->modifyMessageImageAttachmentsLightboxJsUsing, [
+            'message' => $message,
+            'messageAuthor' => $messageAuthor,
+            'messages' => $messages,
+        ], [
+            Message::class => $message,
+            Authenticatable::class => $messageAuthor,
+            Collection::class => $messages,
+        ]);
+    }
+
     public function getUploadAttachmentAction(): Action
     {
         $action = UploadAttachmentAction::make();
@@ -1347,7 +1378,7 @@ class ConversationThread extends Component
         $component = AttachmentArea::make('attachments')
             ->getFileAttachmentNameUsing($this->getFileAttachmentName(...))
             ->getFileAttachmentToolbarUsing($this->getFileAttachmentToolbar(...))
-            ->showOnlyImageAttachment($this->shouldShowOnlyImageAttachment(...))
+            ->renderImageAttachmentAsStandaloneImage($this->shouldRenderImageAttachmentAsStandaloneImage(...))
             ->previewImageAttachment($this->shouldPreviewImageAttachment(...))
             ->fileAttachmentIcon($this->getFileAttachmentIcon(...))
             ->fileAttachmentIconColor($this->getFileAttachmentIconColor(...))
